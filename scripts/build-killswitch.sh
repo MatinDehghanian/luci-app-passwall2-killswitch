@@ -34,12 +34,12 @@ printf '/etc/config/passwall2_killswitch %s\n' "$(sha256sum "$STAGE/etc/config/p
 sed '2i export PKG_UPGRADE=1' "$ROOT/packaging/post-install" > "$WORK/post-upgrade"
 openssl ecparam -name prime256v1 -genkey -noout -out "$WORK/private.pem"
 openssl ec -in "$WORK/private.pem" -pubout -out "$OUT/killswitch-public.pem"
-# Keep ownership changes and mkpkg in the same fakeroot session.
-SOURCE_DATE_EPOCH=0 fakeroot sh -ec '
-  chown -R 0:0 "$1"
-  shift
-  exec "$@"
-' sh "$STAGE" "$APK" mkpkg \
+# mkpkg stores names from the APK root's passwd and group databases.
+# The ImageBuilder loader cannot reliably preload the host fakeroot library.
+mkdir -p "$WORK/ids/etc"
+printf 'root:x:%s:%s:root:/root:/bin/sh\n' "$(id -u)" "$(id -g)" > "$WORK/ids/etc/passwd"
+printf 'root:x:%s:\n' "$(id -g)" > "$WORK/ids/etc/group"
+SOURCE_DATE_EPOCH=0 "$APK" mkpkg --root "$WORK/ids" \
   --info "name:$PKG" --info "version:$VERSION" --info 'arch:noarch' \
   --info 'description:Independent PassWall2 nftables egress guard' \
   --info 'license:GPL-2.0-or-later' --info "origin:$PKG" \
