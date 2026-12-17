@@ -15,12 +15,13 @@ mkdir "$WORK/ib"
 tar --zstd -xf "$WORK/imagebuilder.tar.zst" -C "$WORK/ib" --strip-components=1
 APK="$WORK/ib/staging_dir/host/bin/apk"
 PKG=luci-app-passwall2-killswitch
-VERSION=0.1.0-r2
+VERSION=0.1.0-r3
 STAGE="$WORK/root"
 cp -a "$ROOT/root" "$STAGE"
 mkdir -p "$STAGE/usr/share/licenses/$PKG"
 cp "$ROOT/LICENSE" "$STAGE/usr/share/licenses/$PKG/LICENSE"
 chmod 0755 "$STAGE/etc/init.d/passwall2-killswitch" "$STAGE/usr/libexec/passwall2-killswitch/"*
+chmod 0644 "$STAGE/usr/libexec/passwall2-killswitch/policy.lua"
 chmod 0600 "$STAGE/etc/config/passwall2_killswitch"
 mkdir -p "$STAGE/lib/apk/packages"
 (
@@ -43,7 +44,7 @@ SOURCE_DATE_EPOCH=0 "$APK" mkpkg --root "$WORK/ids" \
   --info "name:$PKG" --info "version:$VERSION" --info 'arch:noarch' \
   --info 'description:Independent PassWall2 nftables egress guard' \
   --info 'license:GPL-2.0-or-later' --info "origin:$PKG" \
-  --info 'depends:luci-base firewall4 nftables luci-app-passwall2 geoview v2ray-geoip' \
+  --info 'depends:luci-base firewall4 nftables luci-app-passwall2 geoview v2ray-geoip lua libuci-lua luci-lib-jsonc' \
   --script "post-install:$ROOT/packaging/post-install" \
   --script "post-upgrade:$WORK/post-upgrade" \
   --script "pre-deinstall:$ROOT/packaging/pre-deinstall" \

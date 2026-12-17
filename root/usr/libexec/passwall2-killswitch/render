@@ -2,13 +2,12 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Pure renderer: no network or nft side effects. Inputs are newline-delimited files.
 set -eu
-[ "$#" -eq 5 ] || exit 2
+[ "$#" -ge 3 ] || exit 2
 mode=$1
 case "$mode" in strict|smart) ;; *) exit 2;; esac
 local_devices=$2
 endpoints=$3
-geo4=$4
-geo6=$5
+dir=${4:-}
 # Whitelist grammar before placing anything inside an nft transaction.
 devices=$(awk '
  NF == 0 { next }
@@ -34,19 +33,12 @@ geo_set() {
 	  if (split($0, a, "/") != 2 || a[2] !~ /^[0-9]+$/) { bad=1; next }
 	  if (family == 4 && (a[1] !~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ || a[2] < 8 || a[2] > 32)) { bad=1; next }
 	  if (family == 6 && (a[1] !~ /^[0-9A-Fa-f:.]+$/ || !index(a[1], ":") || a[2] < 16 || a[2] > 128)) { bad=1; next }
-	  if (++count > 30000) { bad=1; next }
+	  if (++count > 100000) { bad=1; next }
 	  if (!seen[$0]++) printf "%s%s", n++ ? ",\n        " : "", $0
 	 }
 	 END { if (bad) exit 1 }
 	' "$2"
 }
-ir4= ir6=
-if [ "$mode" = smart ]; then
-	ir4=$(geo_set 4 "$geo4")
-	ir6=$(geo_set 6 "$geo6")
-	# An empty IPv6 list is safe (no domestic IPv6 bypass); require IPv4 data.
-	[ -n "$ir4" ] || exit 1
-fi
 # Replacing the complete owned table in a single transaction removes stale
 # sets/chains without ever publishing an empty guard. Never flush the ruleset.
 cat <<RULES
@@ -58,22 +50,36 @@ table inet pw2ks {
     type ifname
     elements = { $devices }
   }
-  set ir4 {
-    type ipv4_addr
-    flags interval
-    auto-merge
 RULES
-[ -z "$ir4" ] || printf '    elements = { %s }\n' "$ir4"
-cat <<'RULES'
+matches=
+if [ "$mode" = smart ]; then
+	[ -n "$dir" ] && [ -f "$dir/plan" ] || exit 1
+	while read -r idx verdict network; do
+		case "$idx" in ""|*[!0-9]*) exit 1;; esac
+		case "$verdict" in accept|drop) ;; *) exit 1;; esac
+		case "$network" in
+			all) qualifier=;;
+			tcp|udp) qualifier="meta l4proto $network ";;
+			*) exit 1;;
+		esac
+		for family in 4 6; do
+			name="set${idx}_$family"
+			values=$(geo_set "$family" "$dir/$name")
+			[ -n "$values" ] || continue
+			protocol=ip
+			[ "$family" = 4 ] || protocol=ip6
+			printf '  set %s { type ipv%s_addr; flags interval; auto-merge; elements = { %s }\n  }\n' "$name" "$family" "$values"
+			matches="$matches
+    ${qualifier}$protocol daddr @$name counter $verdict"
+		done
+	done < "$dir/plan"
+fi
+cat <<RULES
+  chain address_policy {$matches
+    counter drop
   }
-  set ir6 {
-    type ipv6_addr
-    flags interval
-    auto-merge
 RULES
-[ -z "$ir6" ] || printf '    elements = { %s }\n' "$ir6"
 cat <<'RULES'
-  }
   # Clients are never allowed to use the proxy-server endpoint exception.
   # TPROXY/REDIRECT traffic delivered locally never traverses this hook.
   chain forward_guard {
@@ -81,9 +87,7 @@ cat <<'RULES'
     oifname @local_devices accept
     tcp dport { 53, 853 } counter drop
     udp dport { 53, 853 } counter drop
-    ip daddr @ir4 counter accept
-    ip6 daddr @ir6 counter accept
-    counter drop
+    jump address_policy
   }
   # Check WAN-bound packets after routing (including local proxy sockets).
   # This is deliberately not an output-hook mark-based exception.
@@ -100,9 +104,7 @@ RULES
 cat <<'RULES'
     tcp dport { 53, 853 } counter drop
     udp dport { 53, 853 } counter drop
-    ip daddr @ir4 counter accept
-    ip6 daddr @ir6 counter accept
-    counter drop
+    jump address_policy
   }
 }
 RULES

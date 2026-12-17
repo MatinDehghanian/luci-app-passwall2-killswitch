@@ -14,7 +14,10 @@ class RenderTests(unittest.TestCase):
                 p = pathlib.Path(d) / name
                 p.write_text(value)
                 paths.append(str(p))
-            return subprocess.run([str(RENDER), mode, *paths], capture_output=True, text=True)
+            (pathlib.Path(d) / "plan").write_text("1 accept all\n")
+            for family, value in [(4, ir4), (6, ir6)]:
+                (pathlib.Path(d) / f"set1_{family}").write_text(value)
+            return subprocess.run([str(RENDER), mode, *paths[:2], d], capture_output=True, text=True)
 
     def test_strict_has_no_country_exceptions(self):
         r = self.render()
@@ -44,7 +47,7 @@ class RenderTests(unittest.TestCase):
             {"endpoints": "udp,1.2.3.4,65536\n"},
             {"mode": "smart", "ir4": "0.0.0.0/0\n"},
             {"mode": "smart", "ir6": "::/0\n"},
-            {"mode": "smart", "ir4": ""}, {"mode": "invalid"},
+            {"mode": "invalid"},
         ):
             with self.subTest(kwargs=kwargs):
                 self.assertNotEqual(self.render(**kwargs).returncode, 0)
