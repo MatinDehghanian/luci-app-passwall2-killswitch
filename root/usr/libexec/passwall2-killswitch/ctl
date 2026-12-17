@@ -37,8 +37,6 @@ fi
 tmp=$(mktemp -d /tmp/pw2ks.XXXXXX)
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 : > "$tmp/endpoints"
-: > "$tmp/ir4"
-: > "$tmp/ir6"
 : > "$tmp/empty"
 # UCI list items deliberately cannot contain whitespace.
 for value in $(uci -q get "$CFG.local_device" || echo br-lan); do
@@ -48,13 +46,13 @@ for value in $(uci -q get "$CFG.endpoint" || true); do
 	printf '%s\n' "$value" >> "$tmp/endpoints"
 done
 # Default rescue rule keeps local management reachable and denies unknown egress.
-if ! "$BASE/render" strict "$tmp/devices" "$tmp/empty" "$tmp/empty" "$tmp/empty" > "$tmp/rescue"; then
+if ! "$BASE/render" strict "$tmp/devices" "$tmp/empty" > "$tmp/rescue"; then
 	printf '%s\n' br-lan > "$tmp/devices.rescue"
-	"$BASE/render" strict "$tmp/devices.rescue" "$tmp/empty" "$tmp/empty" "$tmp/empty" > "$tmp/rescue"
+	"$BASE/render" strict "$tmp/devices.rescue" "$tmp/empty" > "$tmp/rescue"
 fi
 fail_closed() {
 	if load_rules "$tmp/rescue"; then
-		report "DEGRADED: $*; restrictive guard installed (proxy and domestic bypass blocked)"
+		report "DEGRADED: $*; restrictive guard installed (proxy and direct exceptions blocked)"
 	else
 		report "ERROR: $*; cannot install restrictive guard; verify nftables immediately"
 	fi
@@ -86,14 +84,10 @@ if nft list ruleset | grep -q '^[[:space:]]*flowtable '; then
 	fail_closed "Flowtable remains active; protection cannot be guaranteed"
 fi
 if [ "$mode" = smart ]; then
-	geo_dir=$(uci -q get 'passwall2.@global_rules[0].v2ray_location_asset' || echo /usr/share/v2ray/)
-	geo="${geo_dir%/}/geoip.dat"
-	[ -s "$geo" ] || fail_closed "Missing GeoIP data"
-	command -v geoview >/dev/null 2>&1 || fail_closed "Missing geoview"
-	geoview -type geoip -action extract -input "$geo" -list ir -ipv6=false -lowmem=true -output "$tmp/ir4" >/dev/null 2>&1 || fail_closed "Iran IPv4 extraction failed"
-	geoview -type geoip -action extract -input "$geo" -list ir -ipv4=false -lowmem=true -output "$tmp/ir6" >/dev/null 2>&1 || fail_closed "Iran IPv6 extraction failed"
-	[ -s "$tmp/ir4" ] || fail_closed "Iran IPv4 list empty"
+	# Revoke old Direct permissions before rebuilding a changed shunt.
+	load_rules "$tmp/rescue" || fail_closed "Cannot retire previous policy"
+	POLICY_DIR="$tmp" lua -e 'dofile("/usr/libexec/passwall2-killswitch/policy.lua").generate(require("uci").cursor(), os.getenv("POLICY_DIR"))' 2>/dev/null || fail_closed "Cannot compile PassWall2 shunt or GeoIP data"
 fi
-"$BASE/render" "$mode" "$tmp/devices" "$tmp/endpoints" "$tmp/ir4" "$tmp/ir6" > "$tmp/rules" || fail_closed "Invalid preferences or GeoIP data"
+"$BASE/render" "$mode" "$tmp/devices" "$tmp/endpoints" "$tmp" > "$tmp/rules" || fail_closed "Invalid preferences or address policy"
 load_rules "$tmp/rules" || fail_closed "nftables rejected generated rules"
 report "Active: $mode; IPv4/IPv6 guard installed; flow offloading disabled"
