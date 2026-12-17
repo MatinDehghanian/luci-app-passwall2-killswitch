@@ -28,6 +28,7 @@ jobs:
           luac5.1 -p root/usr/libexec/passwall2-killswitch/{rules,policy.lua}
           for script in root/usr/libexec/passwall2-killswitch/{ctl,render,status} root/etc/init.d/passwall2-killswitch packaging/*; do sh -n "$script"; done
           node --check root/www/luci-static/resources/view/passwall2-killswitch/settings.js
+          node tests/test_settings.js
           bash -n scripts/build-killswitch.sh tests/netns.sh
           python3 -m json.tool root/usr/share/luci/menu.d/luci-app-passwall2-killswitch.json >/dev/null
           python3 -m json.tool root/usr/share/rpcd/acl.d/luci-app-passwall2-killswitch.json >/dev/null

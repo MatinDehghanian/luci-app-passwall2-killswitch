@@ -23,16 +23,16 @@ function sharedRules() {
 			var title = (i + 1) + '. ' + r.label + ' · ' + r.action;
 			if (r.inherited) title += ' (' + _('Default') + ')';
 			var body = [E('summary', { 'style': 'cursor:pointer' }, [
-				E('strong', {}, title),
+				E('strong', {}, [title]),
 				' · ' + _('Domains') + ' ' + domains.length + ' · IP ' + ips.length
 			])];
-			body.push(E('small', {}, _('Network') + ' ' + r.network));
+			body.push(E('small', {}, [_('Network') + ' ' + r.network]));
 			if (r.restricted)
 				body.push(E('p', {}, _('Additional match conditions apply. See Rule Manage.')));
 			if (r.action === 'Direct' && (!ips.length || r.restricted))
 				body.push(E('p', {}, _('This rule adds no direct IP exception to the guard.')));
-			if (domains.length) body.push(E('pre', { 'style': 'max-height:14em;overflow:auto' }, domains.join('\n')));
-			if (ips.length) body.push(E('pre', { 'style': 'max-height:14em;overflow:auto' }, ips.join('\n')));
+			if (domains.length) body.push(E('pre', { 'style': 'max-height:14em;overflow:auto' }, [domains.join('\n')]));
+			if (ips.length) body.push(E('pre', { 'style': 'max-height:14em;overflow:auto' }, [ips.join('\n')]));
 			items.push(E('details', { 'style': 'padding:.4em 0' }, body));
 		});
 		filter.replaceChildren();
@@ -41,9 +41,9 @@ function sharedRules() {
 			filter.appendChild(E('option', { 'value': key }, key + ' (' + counts[key] + ')'));
 		});
 		filter.value = chosen in counts && (chosen !== 'Unknown' || counts.Unknown) ? chosen : 'All';
-		output.replaceChildren(E('p', {}, data.active ?
+		output.replaceChildren(E('p', {}, [data.active ?
 			_('Default action') + ' · ' + data.default :
-			_('No active PassWall2 shunt. Smart grants no direct address exceptions.')));
+			_('No active PassWall2 shunt. Smart grants no direct address exceptions.')]));
 		if (items.length) items.forEach(function(item) { output.appendChild(item); });
 		else if (data.active) output.appendChild(E('p', {}, _('No matching rules.')));
 	}
