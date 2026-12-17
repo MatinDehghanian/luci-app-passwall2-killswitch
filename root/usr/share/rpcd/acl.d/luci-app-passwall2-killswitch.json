@@ -3,7 +3,10 @@
     "description": "Configure PassWall2 Kill Switch and read its status",
     "read": {
       "uci": [ "passwall2_killswitch" ],
-      "file": { "/usr/libexec/passwall2-killswitch/status": [ "exec" ] },
+      "file": {
+        "/usr/libexec/passwall2-killswitch/status": [ "exec" ],
+        "/usr/libexec/passwall2-killswitch/rules": [ "exec" ]
+      },
       "ubus": { "file": [ "exec" ] }
     },
     "write": { "uci": [ "passwall2_killswitch" ] }

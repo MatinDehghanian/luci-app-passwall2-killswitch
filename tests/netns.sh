@@ -86,10 +86,11 @@ udp() {
 }
 printf 'lan0\n' > "$tmp/devices"
 printf 'tcp,198.51.100.2,443\nudp,2001:db8:ff::2,443\n' > "$tmp/endpoints"
-printf '203.0.113.0/24\n' > "$tmp/ir4"
-printf '2001:db8:2::/48\n' > "$tmp/ir6"
+printf '203.0.113.0/24\n' > "$tmp/set1_4"
+printf '2001:db8:2::/48\n' > "$tmp/set1_6"
+printf '1 accept all\n' > "$tmp/plan"
 apply() {
-  "$RENDER" "$1" "$tmp/devices" "$tmp/endpoints" "$tmp/ir4" "$tmp/ir6" > "$tmp/rules"
+  "$RENDER" "$1" "$tmp/devices" "$tmp/endpoints" "$tmp" > "$tmp/rules"
   call "$R" nft -c -f "$tmp/rules"
   call "$R" nft -f "$tmp/rules"
 }
@@ -115,4 +116,18 @@ call "$R" nft delete table inet passwall2_mock
 deny ping4 "$L" 198.51.100.2
 apply smart
 ping4 "$L" 203.0.113.8
+# A more specific Proxy or Block entry precedes the broad Direct range.
+printf '203.0.113.8/32\n' > "$tmp/set2_4"
+printf '2001:db8:2::8/128\n' > "$tmp/set2_6"
+printf '2 drop all\n1 accept all\n' > "$tmp/plan"
+apply smart
+deny ping4 "$L" 203.0.113.8
+deny ping6 "$R" 2001:db8:2::8
+printf '1 accept all\n2 drop all\n' > "$tmp/plan"
+apply smart
+ping4 "$L" 203.0.113.8
+ping6 "$R" 2001:db8:2::8
+: > "$tmp/plan"
+apply smart
+deny ping4 "$L" 203.0.113.8
 echo 'Kernel namespace traffic checks passed'
