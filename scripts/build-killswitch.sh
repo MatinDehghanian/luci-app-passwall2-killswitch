@@ -33,7 +33,12 @@ printf '/etc/config/passwall2_killswitch %s\n' "$(sha256sum "$STAGE/etc/config/p
 sed '2i export PKG_UPGRADE=1' "$ROOT/packaging/post-install" > "$WORK/post-upgrade"
 openssl ecparam -name prime256v1 -genkey -noout -out "$WORK/private.pem"
 openssl ec -in "$WORK/private.pem" -pubout -out "$OUT/killswitch-public.pem"
-FAKEROOTDONTTRYCHOWN=1 SOURCE_DATE_EPOCH=0 fakeroot "$APK" mkpkg \
+# Keep ownership changes and mkpkg in the same fakeroot session.
+SOURCE_DATE_EPOCH=0 fakeroot sh -ec '
+  chown -R 0:0 "$1"
+  shift
+  exec "$@"
+' sh "$STAGE" "$APK" mkpkg \
   --info "name:$PKG" --info "version:$VERSION" --info 'arch:noarch' \
   --info 'description:Independent PassWall2 nftables egress guard' \
   --info 'license:GPL-2.0-or-later' --info "origin:$PKG" \
@@ -42,7 +47,13 @@ FAKEROOTDONTTRYCHOWN=1 SOURCE_DATE_EPOCH=0 fakeroot "$APK" mkpkg \
   --script "post-upgrade:$WORK/post-upgrade" \
   --script "pre-deinstall:$ROOT/packaging/pre-deinstall" \
   --files "$STAGE" --sign "$WORK/private.pem" --output "$OUT/$PKG-$VERSION.apk"
-"$APK" verify --keys-dir "$OUT" "$OUT/$PKG-$VERSION.apk"
-"$APK" adbdump "$OUT/$PKG-$VERSION.apk" > "$OUT/package.adbdump"
+mkdir "$WORK/keys"
+cp "$OUT/killswitch-public.pem" "$WORK/keys/"
+"$APK" verify --keys-dir "$WORK/keys" "$OUT/$PKG-$VERSION.apk"
+"$APK" adbdump --keys-dir "$WORK/keys" "$OUT/$PKG-$VERSION.apk" > "$OUT/package.adbdump"
+awk '
+  $1 == "user:" || $1 == "group:" { if ($2 != "root") exit 1; owners++ }
+  END { if (!owners) exit 1 }
+' "$OUT/package.adbdump"
 cp "$ROOT/README.md" "$ROOT/README.fa.md" "$ROOT/LICENSE" "$OUT/"
 (cd "$OUT" && sha256sum *.apk killswitch-public.pem README.md README.fa.md LICENSE package.adbdump > SHA256SUMS)
