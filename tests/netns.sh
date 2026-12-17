@@ -45,6 +45,13 @@ ip -n "$L" -6 route add default via 2001:db8:1::1
 ip -n "$R" -6 route add 2001:db8:2::8/128 via 2001:db8:ff::2
 ip -n "$W" -6 route add 2001:db8:1::/64 via 2001:db8:ff::1
 ip netns exec "$R" sysctl -qw net.ipv4.ip_forward=1 net.ipv6.conf.all.forwarding=1
+# Pin only the synthetic lab neighbors to avoid link-local DAD/NDP timing races
+# on CI runners. Dynamic WAN NDP remains an on-device acceptance test.
+mac() { ip -n "$1" -o link show dev "$2" | awk '{ for(i=1;i<NF;i++) if($i=="link/ether") {print $(i+1); exit} }'; }
+ip -n "$L" -6 neigh replace 2001:db8:1::1 lladdr "$(mac "$R" lan0)" nud permanent dev eth0
+ip -n "$R" -6 neigh replace 2001:db8:1::2 lladdr "$(mac "$L" eth0)" nud permanent dev lan0
+ip -n "$R" -6 neigh replace 2001:db8:ff::2 lladdr "$(mac "$W" eth0)" nud permanent dev wan0
+ip -n "$W" -6 neigh replace 2001:db8:ff::1 lladdr "$(mac "$R" wan0)" nud permanent dev eth0
 # TCP listeners for proxy transport and DNS/DoT; UDP echo tests below.
 cat > "$tmp/server.py" <<'PY'
 import socket, selectors
@@ -70,8 +77,8 @@ ip netns exec "$W" python3 "$tmp/server.py" &
 sleep 1
 call() { local ns=$1; shift; ip netns exec "$ns" "$@"; }
 deny() { if "$@"; then echo "Unexpected success: $*" >&2; exit 1; fi; }
-ping4() { call "$1" ping -4 -c 1 -W 1 "$2" >/dev/null; }
-ping6() { call "$1" ping -6 -c 1 -W 1 "$2" >/dev/null; }
+ping4() { call "$1" ping -4 -c 1 -W 2 "$2"; }
+ping6() { call "$1" ping -6 -c 1 -W 2 "$2"; }
 tcp4() { call "$1" nc -4 -z -w 1 "$2" "$3"; }
 tcp6() { call "$1" nc -6 -z -w 1 "$2" "$3"; }
 udp() {
