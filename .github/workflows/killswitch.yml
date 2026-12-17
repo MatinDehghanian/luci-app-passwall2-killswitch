@@ -1,0 +1,55 @@
+name: Verify and package PassWall2 Kill Switch
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths: ['root/**', 'packaging/**', 'tests/**', 'scripts/**', 'Makefile', '.github/workflows/killswitch.yml', 'README.md', 'LICENSE']
+  pull_request:
+    paths: ['root/**', 'packaging/**', 'tests/**', 'scripts/**', 'Makefile', '.github/workflows/killswitch.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify-and-package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Install host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nftables iproute2 iputils-ping netcat-openbsd python3 curl zstd fakeroot openssl libncurses-dev
+      - name: Validate source and renderer
+        run: |
+          python3 tests/test_render.py
+          for script in root/usr/libexec/passwall2-killswitch/* root/etc/init.d/passwall2-killswitch packaging/*; do sh -n "$script"; done
+          node --check root/www/luci-static/resources/view/passwall2-killswitch/settings.js
+          bash -n scripts/build-killswitch.sh tests/netns.sh
+          python3 -m json.tool root/usr/share/luci/menu.d/luci-app-passwall2-killswitch.json >/dev/null
+          python3 -m json.tool root/usr/share/rpcd/acl.d/luci-app-passwall2-killswitch.json >/dev/null
+      - name: Exercise dual-stack packet filters in isolated namespaces
+        run: sudo bash tests/netns.sh
+      - name: Build signed candidate APK with pinned ImageBuilder host tool
+        run: bash scripts/build-killswitch.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: passwall2-killswitch-candidate
+          path: killswitch-artifacts/
+          if-no-files-found: error
+          retention-days: 7
+  publish-prerelease:
+    if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
+    needs: verify-and-package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: passwall2-killswitch-candidate
+          path: release
+      - name: Publish test candidate only after successful CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --title "PassWall2 Kill Switch $GITHUB_REF_NAME (candidate)" --notes 'CI-verified candidate; no physical-router or live PassWall2 leak testing yet. Review README and security limitations before installation.' release/*.apk release/killswitch-public.pem release/SHA256SUMS release/package.adbdump release/README.md release/README.fa.md release/LICENSE

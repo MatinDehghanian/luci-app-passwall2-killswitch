@@ -1,0 +1,8 @@
+{
+  "admin/services/passwall2-killswitch": {
+    "title": "PassWall2 Kill Switch",
+    "order": 55,
+    "action": { "type": "view", "path": "passwall2-killswitch/settings" },
+    "depends": { "acl": [ "luci-app-passwall2-killswitch" ], "uci": { "passwall2_killswitch": true } }
+  }
+}

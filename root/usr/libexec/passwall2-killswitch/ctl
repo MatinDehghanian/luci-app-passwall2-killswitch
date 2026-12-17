@@ -1,0 +1,99 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+set -eu
+set -f
+BASE=/usr/libexec/passwall2-killswitch
+CFG=passwall2_killswitch.main
+TABLE=pw2ks
+STATUS=/var/run/passwall2-killswitch.status
+log() { logger -t passwall2-killswitch -- "$*"; printf '%s\n' "$*" >&2; }
+report() { printf '%s\n' "$*" > "$STATUS"; log "$*"; }
+remove_table() {
+	if nft list table inet "$TABLE" >/dev/null 2>&1; then
+		nft delete table inet "$TABLE"
+	fi
+}
+load_rules() {
+	nft -c -f "$1" && nft -f "$1"
+}
+[ "$#" -eq 1 ] || exit 2
+case "$1" in apply|remove) ;; *) exit 2;; esac
+mkdir -p /var/lock /var/run
+exec 9>/var/lock/passwall2-killswitch.lock
+flock -x 9
+if [ "$1" = remove ]; then
+	# Explicit removal is permitted only after disabling the UCI mode.
+	[ "$(uci -q get "$CFG.mode" || echo invalid)" = off ] || exit 1
+	remove_table
+	rm -f "$STATUS"
+	exit 0
+fi
+mode=$(uci -q get "$CFG.mode" || echo invalid)
+if [ "$mode" = off ]; then
+	remove_table
+	report "Disabled"
+	exit 0
+fi
+tmp=$(mktemp -d /tmp/pw2ks.XXXXXX)
+trap 'rm -rf "$tmp"' EXIT HUP INT TERM
+: > "$tmp/endpoints"
+: > "$tmp/ir4"
+: > "$tmp/ir6"
+: > "$tmp/empty"
+# UCI list items deliberately cannot contain whitespace.
+for value in $(uci -q get "$CFG.local_device" || echo br-lan); do
+	printf '%s\n' "$value" >> "$tmp/devices"
+done
+for value in $(uci -q get "$CFG.endpoint" || true); do
+	printf '%s\n' "$value" >> "$tmp/endpoints"
+done
+# Default rescue rule keeps local management reachable and denies unknown egress.
+if ! "$BASE/render" strict "$tmp/devices" "$tmp/empty" "$tmp/empty" "$tmp/empty" > "$tmp/rescue"; then
+	printf '%s\n' br-lan > "$tmp/devices.rescue"
+	"$BASE/render" strict "$tmp/devices.rescue" "$tmp/empty" "$tmp/empty" "$tmp/empty" > "$tmp/rescue"
+fi
+fail_closed() {
+	if load_rules "$tmp/rescue"; then
+		report "DEGRADED: $*; restrictive guard installed (proxy and domestic bypass blocked)"
+	else
+		report "ERROR: $*; cannot install restrictive guard; verify nftables immediately"
+	fi
+	exit 1
+}
+# On boot, before geoview or other slow tasks, install a restrictive guard.
+if ! nft list table inet "$TABLE" >/dev/null 2>&1; then
+	load_rules "$tmp/rescue" || { report "ERROR: initial guard failed"; exit 1; }
+fi
+case "$mode" in strict|smart) ;; *) fail_closed "Invalid mode";; esac
+# A flowtable can bypass regular hooks for established traffic. Disable both
+# offloads and rebuild fw4 to retire existing accelerated flows.
+changed=0
+for opt in flow_offloading flow_offloading_hw; do
+	if [ "$(uci -q get "firewall.@defaults[0].$opt" || echo 0)" != 0 ]; then
+		uci set "firewall.@defaults[0].$opt=0" || fail_closed "Cannot disable offloading"
+		changed=1
+	fi
+done
+if [ "$changed" = 1 ]; then
+	uci commit firewall || fail_closed "Cannot persist offloading settings"
+fi
+if nft list table inet fw4 >/dev/null 2>&1; then
+	if [ "$changed" = 1 ] || nft list table inet fw4 | grep -q 'flowtable '; then
+		fw4 reload || fail_closed "Firewall reload failed; offloaded flows may persist"
+	fi
+fi
+if nft list ruleset | grep -q '^[[:space:]]*flowtable '; then
+	fail_closed "Flowtable remains active; protection cannot be guaranteed"
+fi
+if [ "$mode" = smart ]; then
+	geo_dir=$(uci -q get 'passwall2.@global_rules[0].v2ray_location_asset' || echo /usr/share/v2ray/)
+	geo="${geo_dir%/}/geoip.dat"
+	[ -s "$geo" ] || fail_closed "Missing GeoIP data"
+	command -v geoview >/dev/null 2>&1 || fail_closed "Missing geoview"
+	geoview -type geoip -action extract -input "$geo" -list ir -ipv6=false -lowmem=true -output "$tmp/ir4" >/dev/null 2>&1 || fail_closed "Iran IPv4 extraction failed"
+	geoview -type geoip -action extract -input "$geo" -list ir -ipv4=false -lowmem=true -output "$tmp/ir6" >/dev/null 2>&1 || fail_closed "Iran IPv6 extraction failed"
+	[ -s "$tmp/ir4" ] || fail_closed "Iran IPv4 list empty"
+fi
+"$BASE/render" "$mode" "$tmp/devices" "$tmp/endpoints" "$tmp/ir4" "$tmp/ir6" > "$tmp/rules" || fail_closed "Invalid preferences or GeoIP data"
+load_rules "$tmp/rules" || fail_closed "nftables rejected generated rules"
+report "Active: $mode; IPv4/IPv6 guard installed; flow offloading disabled"

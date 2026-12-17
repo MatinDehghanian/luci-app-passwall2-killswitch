@@ -1,0 +1,14 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Require explicit opt-out before uninstall, rather than silently removing protection.
+set -e
+if [ -z "${IPKG_INSTROOT}" ]; then
+	/usr/libexec/passwall2-killswitch/ctl remove || {
+		echo "Disable Kill Switch and apply before uninstalling." >&2
+		exit 1
+	}
+fi
+[ -s "${IPKG_INSTROOT}/lib/functions.sh" ] || exit 0
+. "${IPKG_INSTROOT}/lib/functions.sh"
+export root="${IPKG_INSTROOT}" pkgname=luci-app-passwall2-killswitch
+default_prerm

@@ -1,0 +1,3 @@
+config settings 'main'
+	option mode 'off'
+	list local_device 'br-lan'
