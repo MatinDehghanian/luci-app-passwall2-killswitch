@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Run only on an isolated Linux test host with root, iproute2, nftables,
 # iputils-ping, netcat-openbsd and Python 3. Host networking is not modified.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'rc=$?; echo "Network test failed at line $LINENO: $BASH_COMMAND (exit $rc)" >&2' ERR
+set -x
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 RENDER="$ROOT/root/usr/libexec/passwall2-killswitch/render"
 tmp=$(mktemp -d)
