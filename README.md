@@ -1,0 +1,129 @@
+# PassWall2 Kill Switch — review candidate 0.1.0
+
+A standalone, default-disabled LuCI package for nftables-based OpenWrt.
+The initial build uses a SHA256-pinned official OpenWrt 25.12.5 ImageBuilder host APK tool. The package itself is architecture-independent (noarch), but kernel/firewall and PassWall2 compatibility must be verified for each router. It does not replace or patch PassWall2.
+Do not install or activate this candidate on a production router until the
+workflow and a locally supervised hardware test pass.
+
+## Modes
+
+- **Disabled**: removes only the owned `inet pw2ks` table.
+- **Smart**: direct destinations are restricted to the Iran IPv4/IPv6 ranges
+  extracted from the installed PassWall2 `geoip.dat` using geoview. Direct
+  TCP/UDP 53 and 853 are blocked. GeoIP is a geographical allocation estimate,
+  not proof that a service is Iranian; domestic destinations can see your ISP IP.
+  DoH over ordinary HTTPS to an allowed Iranian IP cannot be distinguished from
+  other HTTPS. Domestic DNS resolution may stop when the proxy is unavailable,
+  even where cached-IP or literal-IP connections still work.
+- **Strict**: does not allow country ranges. Only configured numeric proxy
+  transport destinations (exact IP, port, protocol), local devices, and limited
+  link-maintenance DHCP/NDP traffic are permitted out of the router. No implicit
+  direct DNS bootstrap; a node hostname must be pinned to numeric server
+  addresses while keeping protocol-specific TLS SNI and Host settings.
+
+Both active modes filter forwarded *and* locally generated/routed egress.
+A proxy transport exception is not added to the forwarding chain. Do not list
+public DNS resolvers, unrelated servers, or broad destinations as endpoints.
+The exception is destination based rather than a process identity check: other
+router-local programs could access that exact approved IP/port. An upstream
+proxy itself necessarily sees the connection's source IP. This guard cannot
+protect traffic avoiding the OpenWrt router or stop browser/application
+identifiers. The router must remain the client's only Internet gateway.
+
+## Configuration and prerequisites
+
+Use **Services → PassWall2 Kill Switch**, from a wired local management client.
+Set local Linux device names (default `br-lan`), not logical UCI interface names.
+Never designate WAN, PPPoE, an upstream segment, or a VPN egress as trusted.
+Other unlisted egress devices are restricted even when they are not called WAN.
+Check that PassWall2 is actually proxying the desired TCP and UDP traffic.
+For Smart, use an appropriate `geoip:ir` direct rule in PassWall2; this application
+does not override PassWall2's internal shunt policy.
+
+Add every required node transport endpoint as `tcp,IP,port` or `udp,IP,port`.
+Example only: `tcp,203.0.113.10,443`. IPv6 uses the same comma format, without
+brackets. No endpoints are discovered by performing DNS lookups; unknown or changed
+addresses fail closed. Add new permitted addresses *before* switching nodes.
+Removing old permissions is recommended. These settings are local to the router;
+do not commit live node addresses or credentials.
+
+Reapply the guard after updating GeoIP data; the current version intentionally does not download country lists or run a periodic resolver.
+
+The guard disables both software and hardware fw4 flow offloading and reloads
+fw4 where necessary. It does not restore acceleration when disabled. Protection
+cannot be guaranteed for a system with additional fast-path acceleration or
+flowtables. Avoid enabling offloading while active. Any configuration involving
+hardware accelerators, namespaces, other policy routing, bridges, or additional
+gateways requires specific hardware testing. No kernel module or WLAN driver is modified.
+
+Rules are replaced in a single nft transaction, in an independent table, rather
+than monitoring the proxy process. Regular fw4 stop/restart only deletes its own
+table; PassWall2 service stop does not control this guard. On boot the service
+starts before standard firewall/network services and first loads a restrictive
+guard. Missing GeoIP data or invalid settings cause a restrictive fallback and a
+visible degraded state (Internet including proxy transport may be blocked).
+Changing settings while already active may leave the preceding guard in force
+until the atomic replacement; activation is only confirmed after the offload
+checks. A privileged `nft flush ruleset`, disabled init service, failed kernel
+rule installation, power-on boot race, or third-party fast path are **not**
+guaranteed protected. Runtime status checks for the owned table and flowtables;
+they do not prove zero leakage.
+
+## Build and verification
+
+The independent GitHub Actions workflow runs pure renderer checks, JS and shell
+syntax checks, and **real IPv4/IPv6 traffic tests in isolated Linux namespaces**
+before packaging. The tests simulate foreign/domestic addresses, blocked direct
+DNS, router-only exact transport allowances, mode switching, and deletion of
+unrelated firewall/proxy tables. They do not execute actual PassWall2, OpenWrt
+service startup, Wi-Fi hardware, real TLS, or a physical router.
+
+The standalone build downloads a pinned official 25.12.5 ImageBuilder
+host APK tool, packages the files as noarch, and
+signs the candidate using a transient build key. The artifact has the APK,
+public key, SHA256SUMS and package metadata. The private key is destroyed; each
+build has a different key. Review the workflow logs and verify the checksum and
+public-key provenance before trusting a test artifact on a router. No signature
+verification bypass is requested.
+
+This workflow does not modify or flash a router. Tagged builds publish a **pre-release**, not a stable release, only after CI passes. The package is a review candidate until hardware tests pass.
+
+For OpenWrt source trees, the included package Makefile is also provided as an experimental integration path. The current CI builds with the standalone APK script; SDK/Makefile integration is not yet independently verified.
+
+## Required on-device acceptance checklist (wired local access, rollback ready)
+
+1. Record OpenWrt and PassWall2 versions, Linux interface names and both flow
+   offloading settings. Back up the router config offline. No WAN administration
+   or remote-only first install.
+2. Install trusted candidate with mode Disabled. Check that the existing proxy
+   and direct routing still work. Configure trusted local interfaces and add
+   numeric endpoints for every test node; check the proxy connects with correct SNI.
+3. Enable Strict and confirm status states Active, actual table exists, no
+   flowtable is present, and IPv4/IPv6 foreign connections and DNS go via the
+   proxy or fail. Capture WAN packets independently during each following test;
+   verify no unapproved destination/53/853 packet escapes.
+4. Switch between nodes, stop/restart PassWall2, kill Xray/Sing-box, reload/
+   restart fw4, change from Smart to Strict, and cold boot. Repeat both new and
+   established TCP/UDP connections. Verify client-side direct DNS, DoT/DoQ, IPv6,
+   and router-local DNS fallback fail closed. Test WAN DHCP and IPv6 NDP.
+5. In Smart, verify known Iranian direct addresses and proxy-only foreign
+   destinations, plus behavior when the Iran data is missing. If the proxy is
+   down, newly resolved domestic domains can fail (intentional).
+6. Confirm local LuCI/SSH access throughout. Record packet-capture results
+   without secrets. Do not claim a tested kill switch until all checks pass.
+
+Emergency opt-out, only from the trusted local management connection:
+```sh
+uci set passwall2_killswitch.main.mode=off
+uci commit passwall2_killswitch
+/etc/init.d/passwall2-killswitch reload
+```
+If the service cannot apply the confirmed opt-out, an administrator can delete
+only `nft delete table inet pw2ks`. This intentionally reopens direct access.
+Do not delete the whole ruleset. Then repair the configuration before activation.
+
+## License
+
+GPL-2.0-or-later. See [LICENSE](LICENSE). Contributions are welcome, including documented hardware and leak-test results with credentials and live node addresses removed.
+
+[راهنمای فارسی](README.fa.md)
