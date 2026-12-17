@@ -22,6 +22,8 @@ jobs:
       - name: Validate source and renderer
         run: |
           python3 tests/test_render.py
+          sh -n scripts/check-node.sh
+          sh tests/test_node.sh
           for script in root/usr/libexec/passwall2-killswitch/* root/etc/init.d/passwall2-killswitch packaging/*; do sh -n "$script"; done
           node --check root/www/luci-static/resources/view/passwall2-killswitch/settings.js
           bash -n scripts/build-killswitch.sh tests/netns.sh

@@ -1,5 +1,10 @@
 # PassWall2 Kill Switch — review candidate 0.1.0
 
+**Avoid the original v0.1.0-alpha.1 APK (r1).** It embeds the CI runner
+as file owner. On OpenWrt 25.12.6 this produced scripts writable by
+`nobody` that run as root. The r2 build sets root ownership and checks
+the signed metadata. The original release assets are unchanged.
+
 A standalone, default-disabled LuCI package for nftables-based OpenWrt.
 The initial build uses a SHA256-pinned official OpenWrt 25.12.5 ImageBuilder host APK tool. The package itself is architecture-independent (noarch), but kernel/firewall and PassWall2 compatibility must be verified for each router. It does not replace or patch PassWall2.
 Do not install or activate this candidate on a production router until the
@@ -46,6 +51,25 @@ brackets. No endpoints are discovered by performing DNS lookups; unknown or chan
 addresses fail closed. Add new permitted addresses *before* switching nodes.
 Removing old permissions is recommended. These settings are local to the router;
 do not commit live node addresses or credentials.
+
+### Checking a node switch
+
+An active guard reports firewall state only. Before testing, obtain a known
+IPv4 address for a public HTTPS test site using the working connection.
+Run `sh scripts/check-node.sh SITE SITE_IPV4` on the router before and after
+each switch, substituting the website hostname and its address. Use a site
+whose certificate is valid at that address. The script makes two requests
+with curl, keeps certificate verification enabled and prints no response data.
+It does not prove that the requests used a proxy. Verify the node sessions
+and WAN traffic separately.
+
+On OpenWrt 25.12.6 with PassWall2 26.11.3, the original shunt with a pinned
+transport worked in Smart and Strict. After switching nodes, one alternate
+failed name resolution while pinned HTTPS worked. Another also failed the
+TLS handshake. Switching back recovered both checks under Strict. For DNS
+failures, route the resolver through a working proxy and check whether it
+needs a hostname to bootstrap. For TLS failures, verify node availability,
+transport, port and SNI. Keep direct DNS blocked during diagnosis.
 
 Reapply the guard after updating GeoIP data; the current version intentionally does not download country lists or run a periodic resolver.
 

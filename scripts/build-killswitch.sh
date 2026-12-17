@@ -15,12 +15,13 @@ mkdir "$WORK/ib"
 tar --zstd -xf "$WORK/imagebuilder.tar.zst" -C "$WORK/ib" --strip-components=1
 APK="$WORK/ib/staging_dir/host/bin/apk"
 PKG=luci-app-passwall2-killswitch
-VERSION=0.1.0-r1
+VERSION=0.1.0-r2
 STAGE="$WORK/root"
 cp -a "$ROOT/root" "$STAGE"
 mkdir -p "$STAGE/usr/share/licenses/$PKG"
 cp "$ROOT/LICENSE" "$STAGE/usr/share/licenses/$PKG/LICENSE"
 chmod 0755 "$STAGE/etc/init.d/passwall2-killswitch" "$STAGE/usr/libexec/passwall2-killswitch/"*
+chmod 0600 "$STAGE/etc/config/passwall2_killswitch"
 mkdir -p "$STAGE/lib/apk/packages"
 (
   cd "$STAGE"
@@ -53,7 +54,8 @@ cp "$OUT/killswitch-public.pem" "$WORK/keys/"
 "$APK" adbdump --keys-dir "$WORK/keys" "$OUT/$PKG-$VERSION.apk" > "$OUT/package.adbdump"
 awk '
   $1 == "user:" || $1 == "group:" { if ($2 != "root") exit 1; owners++ }
-  END { if (!owners) exit 1 }
+  /^# sig / && /: OK$/ { trusted++ }
+  END { if (!owners || !trusted) exit 1 }
 ' "$OUT/package.adbdump"
 cp "$ROOT/README.md" "$ROOT/README.fa.md" "$ROOT/LICENSE" "$OUT/"
 (cd "$OUT" && sha256sum *.apk killswitch-public.pem README.md README.fa.md LICENSE package.adbdump > SHA256SUMS)

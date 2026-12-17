@@ -3,7 +3,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-passwall2-killswitch
 PKG_VERSION:=0.1.0
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 PKG_LICENSE:=GPL-2.0-or-later
 PKG_LICENSE_FILES:=LICENSE
 PKGARCH:=all
@@ -38,6 +38,7 @@ endef
 define Package/luci-app-passwall2-killswitch/install
 	$(INSTALL_DIR) $(1)
 	$(CP) ./root/. $(1)/
+	chmod 0600 $(1)/etc/config/passwall2_killswitch
 	$(INSTALL_DIR) $(1)/usr/share/licenses/luci-app-passwall2-killswitch
 	$(INSTALL_DATA) ./LICENSE $(1)/usr/share/licenses/luci-app-passwall2-killswitch/LICENSE
 	$(INSTALL_BIN) ./root/etc/init.d/passwall2-killswitch $(1)/etc/init.d/passwall2-killswitch
