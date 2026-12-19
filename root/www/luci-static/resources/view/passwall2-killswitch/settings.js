@@ -104,6 +104,9 @@ return view.extend({
 		o.default = ['br-lan'];
 		o.description = _('Linux interface names, not UCI network names. Never add WAN, PPPoE, or an upstream device: doing so bypasses this guard.');
 		o.validate = function(section, value) {
+			// DynamicList validates the add-item box separately. rmempty=false
+			// still requires at least one interface in the submitted list.
+			if (value === '') return true;
 			return /^[A-Za-z0-9_.:-]{1,15}$/.test(value) && value !== 'lo' ? true : _('Invalid interface name');
 		};
 

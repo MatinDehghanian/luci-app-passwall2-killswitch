@@ -15,7 +15,7 @@ mkdir "$WORK/ib"
 tar --zstd -xf "$WORK/imagebuilder.tar.zst" -C "$WORK/ib" --strip-components=1
 APK="$WORK/ib/staging_dir/host/bin/apk"
 PKG=luci-app-passwall2-killswitch
-VERSION=0.1.0-r3
+VERSION=0.1.0-r4
 STAGE="$WORK/root"
 cp -a "$ROOT/root" "$STAGE"
 mkdir -p "$STAGE/usr/share/licenses/$PKG"
